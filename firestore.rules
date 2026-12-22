@@ -1,0 +1,67 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // >>> Apna super admin email yahan likhein (VITE_SUPER_ADMIN_EMAIL jaisa) <<<
+    function isSuper() {
+      return request.auth != null && request.auth.token.email == 'manishkumar33p@gmail.com';
+    }
+    function me() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+    function hasProfile() {
+      return request.auth != null && exists(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+    function tenantActive(t) {
+      return get(/databases/$(database)/documents/tenants/$(t)).data.active != false;
+    }
+    function inTenant(t) {
+      return hasProfile() && me().tenantId == t && me().active != false && tenantActive(t);
+    }
+    function isOwnerOf(t) {
+      return inTenant(t) && me().role == 'owner';
+    }
+
+    match /users/{uid} {
+      allow read: if isSuper() || (request.auth != null && request.auth.uid == uid)
+                  || (resource.data.tenantId is string && isOwnerOf(resource.data.tenantId));
+      allow create: if isSuper()
+                    || (isOwnerOf(request.resource.data.tenantId) && request.resource.data.role == 'staff');
+      allow update: if isSuper()
+                    || (isOwnerOf(resource.data.tenantId) && resource.data.role == 'staff'
+                        && request.resource.data.role == 'staff'
+                        && request.resource.data.tenantId == resource.data.tenantId);
+      allow delete: if isSuper();
+    }
+
+    // NISS Technology app (launcher): sab dekh sakte hain, sirf super admin badal sakta hai
+    match /hubApps/{id} {
+      allow read: if true;
+      allow write: if isSuper();
+    }
+    match /hubSettings/{id} {
+      allow read: if true;
+      allow write: if isSuper();
+    }
+    // Coming Soon interest form: koi bhi bhej sakta hai, sirf super admin padh sakta hai
+    match /hubLeads/{id} {
+      allow create: if request.resource.data.keys().hasOnly(['app', 'name', 'phone', 'business', 'at'])
+                    && request.resource.data.name is string && request.resource.data.name.size() <= 80
+                    && request.resource.data.phone is string && request.resource.data.phone.size() <= 20;
+      allow read, update, delete: if isSuper();
+    }
+
+    // Google Drive connection + backup status – sirf super admin
+    match /system/{docId} {
+      allow read, write: if isSuper();
+    }
+
+    match /tenants/{tenantId} {
+      allow read: if isSuper() || inTenant(tenantId);
+      allow write: if isSuper();
+
+      match /{coll}/{docId} {
+        allow read, write: if isSuper() || inTenant(tenantId);
+      }
+    }
+  }
+}

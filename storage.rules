@@ -1,0 +1,10 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    // Backups sirf server (Cloud Function) likhta hai; super admin padh sakta hai
+    match /backups/{all=**} {
+      allow read: if request.auth != null && request.auth.token.email == 'manishkumar33p@gmail.com';
+      allow write: if false;
+    }
+  }
+}
